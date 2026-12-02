@@ -33,6 +33,7 @@ namespace autoware::pose_instability_detector
 PoseInstabilityDetector::PoseInstabilityDetector(const rclcpp::NodeOptions & options)
 : autoware::agnocast_wrapper::Node("pose_instability_detector", options),
   timer_period_(this->declare_parameter<double>("timer_period")),
+  twist_buffer_max_duration_(this->declare_parameter<double>("twist_buffer_max_duration")),
   heading_velocity_maximum_(this->declare_parameter<double>("heading_velocity_maximum")),
   heading_velocity_scale_factor_tolerance_(
     this->declare_parameter<double>("heading_velocity_scale_factor_tolerance")),
@@ -86,6 +87,15 @@ void PoseInstabilityDetector::callback_twist(
   AUTOWARE_MESSAGE_CONST_SHARED_PTR(TwistWithCovarianceStamped) twist_msg_ptr)
 {
   twist_buffer_.push_back(*twist_msg_ptr);
+
+  // callback_timer() trims the buffer relative to prev_odometry_, which does not advance while the
+  // odometry is not updated. Bound the buffer here so that it does not grow without limit then.
+  const rclcpp::Time latest_twist_time(twist_buffer_.back().header.stamp);
+  while (twist_buffer_.size() > 1 &&
+         (latest_twist_time - rclcpp::Time(twist_buffer_.front().header.stamp)).seconds() >
+           twist_buffer_max_duration_) {
+    twist_buffer_.pop_front();
+  }
 }
 
 void PoseInstabilityDetector::callback_timer()
@@ -107,6 +117,19 @@ void PoseInstabilityDetector::callback_timer()
   // time variables
   const rclcpp::Time latest_odometry_time = rclcpp::Time(latest_odometry_->header.stamp);
   const rclcpp::Time prev_odometry_time = rclcpp::Time(prev_odometry_->header.stamp);
+
+  // If the odometry has not been updated for longer than the twist buffer can hold, the twists
+  // needed for dead reckoning from prev_odometry_ have been dropped. Skip this check and restart
+  // from the latest odometry instead of dead reckoning with missing twists.
+  if ((latest_odometry_time - prev_odometry_time).seconds() > twist_buffer_max_duration_) {
+    RCLCPP_WARN(
+      this->get_logger(),
+      "Odometry was not updated for %.2f [sec], which exceeds twist_buffer_max_duration (%.2f "
+      "[sec]). Skipping the check for this interval.",
+      (latest_odometry_time - prev_odometry_time).seconds(), twist_buffer_max_duration_);
+    prev_odometry_ = latest_odometry_;
+    return;
+  }
 
   // define lambda function to convert quaternion to rpy
   auto quat_to_rpy = [](const Quaternion & quat) {

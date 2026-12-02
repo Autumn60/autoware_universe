@@ -223,6 +223,59 @@ TEST_F(TestPoseInstabilityDetector, does_not_crash_even_if_abnormal_odometry_dat
   SUCCEED();
 }
 
+TEST_F(TestPoseInstabilityDetector, skip_check_after_odometry_stops_longer_than_buffer)  // NOLINT
+{
+  // [Condition] The odometry stops for longer than twist_buffer_max_duration (10 sec) while the
+  // twist keeps coming. The twists needed for dead reckoning across the gap are dropped from the
+  // buffer, so the check for that interval must be skipped instead of reporting an error.
+
+  // send the first odometry message (start x = 10)
+  builtin_interfaces::msg::Time timestamp{};
+  timestamp.sec = 0;
+  timestamp.nanosec = 0;
+  helper_->send_odometry_message(timestamp, 10.0, 0.0, 0.0);
+
+  // send the twist message1
+  timestamp.sec = 0;
+  timestamp.nanosec = 5e8;
+  helper_->send_twist_message(timestamp, 2.0, 0.0, 0.0);
+
+  // process the above message (by timer_callback)
+  helper_->received_diagnostic_array_flag = false;
+  while (!helper_->received_diagnostic_array_flag) {
+    executor_.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+
+  // the twist keeps coming while the odometry is not updated
+  timestamp.sec = 1;
+  timestamp.nanosec = 0;
+  helper_->send_twist_message(timestamp, 2.0, 0.0, 0.0);
+  timestamp.sec = 20;
+  timestamp.nanosec = 5e8;
+  helper_->send_twist_message(timestamp, 2.0, 0.0, 0.0);
+
+  // the odometry comes again after 21 sec (x = 1000). Dead reckoning across the gap with the
+  // remaining twist would estimate x = 52 and report an error.
+  timestamp.sec = 21;
+  timestamp.nanosec = 0;
+  helper_->send_odometry_message(timestamp, 1000.0, 0.0, 0.0);
+
+  executor_.spin_some();
+
+  // process the above messages (by timer_callback)
+  helper_->received_diagnostic_array_flag = false;
+  while (!helper_->received_diagnostic_array_flag) {
+    executor_.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+
+  // check result
+  const diagnostic_msgs::msg::DiagnosticStatus & diagnostic_status =
+    helper_->received_diagnostic_array.status[0];
+  EXPECT_TRUE(diagnostic_status.level == diagnostic_msgs::msg::DiagnosticStatus::OK);
+}
+
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);

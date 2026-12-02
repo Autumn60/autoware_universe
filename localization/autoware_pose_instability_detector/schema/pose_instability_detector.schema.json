@@ -12,6 +12,12 @@
           "exclusiveMinimum": 0,
           "description": "The period of timer_callback (sec)."
         },
+        "twist_buffer_max_duration": {
+          "type": "number",
+          "default": 10.0,
+          "exclusiveMinimum": 0,
+          "description": "The maximum time span of the twist messages kept for dead reckoning (sec). If the odometry is not updated for longer than this, the check for that interval is skipped."
+        },
         "heading_velocity_maximum": {
           "type": "number",
           "default": 16.667,
@@ -106,6 +112,7 @@
       },
       "required": [
         "timer_period",
+        "twist_buffer_max_duration",
         "heading_velocity_maximum",
         "heading_velocity_scale_factor_tolerance",
         "angular_velocity_maximum",

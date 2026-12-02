@@ -79,7 +79,8 @@ private:
   AUTOWARE_PUBLISHER_PTR(DiagnosticArray) diagnostics_pub_;
 
   // parameters
-  const double timer_period_;  // [sec]
+  const double timer_period_;               // [sec]
+  const double twist_buffer_max_duration_;  // [sec]
 
   const double heading_velocity_maximum_;                 // [m/s]
   const double heading_velocity_scale_factor_tolerance_;  // [%]
