@@ -740,7 +740,16 @@ bool StartPlannerModule::isMoving() const
 
 bool StartPlannerModule::isStopped()
 {
-  odometry_buffer_.push_back(planner_data_->self_odometry);
+  // isStopped() is called every planning cycle with the latest odometry, which stays the same while
+  // the odometry is not updated. Skip odometry that is already buffered. Otherwise, the buffer
+  // grows without bound then, because the time-based trimming below never removes entries that
+  // share the same stamp.
+  const auto & self_odometry = planner_data_->self_odometry;
+  if (
+    odometry_buffer_.empty() || rclcpp::Time(odometry_buffer_.back()->header.stamp) !=
+                                  rclcpp::Time(self_odometry->header.stamp)) {
+    odometry_buffer_.push_back(self_odometry);
+  }
   // Delete old data in buffer
   while (rclcpp::ok()) {
     const auto time_diff = rclcpp::Time(odometry_buffer_.back()->header.stamp) -
