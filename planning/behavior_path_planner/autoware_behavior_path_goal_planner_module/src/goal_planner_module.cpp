@@ -198,7 +198,15 @@ bool isStopped(
   const nav_msgs::msg::Odometry::ConstSharedPtr self_odometry, const double duration_lower,
   const double velocity_upper)
 {
-  odometry_buffer.push_back(self_odometry);
+  // isStopped() is called every planning cycle with the latest odometry, which stays the same while
+  // the odometry is not updated. Skip odometry that is already buffered. Otherwise, the buffer
+  // grows without bound then, because the time-based trimming below never removes entries that
+  // share the same stamp.
+  if (
+    odometry_buffer.empty() || rclcpp::Time(odometry_buffer.back()->header.stamp) !=
+                                 rclcpp::Time(self_odometry->header.stamp)) {
+    odometry_buffer.push_back(self_odometry);
+  }
   // Delete old data in buffer_stuck_
   while (rclcpp::ok()) {
     const auto time_diff = rclcpp::Time(odometry_buffer.back()->header.stamp) -
